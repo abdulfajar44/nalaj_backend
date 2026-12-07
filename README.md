@@ -1,130 +1,156 @@
-# Nalaj Backend - REST API, SQLite & AI Computer Vision
+# NALAJ Backend — REST API & AI Deteksi Kerusakan Jalan
 
-Backend mandiri untuk aplikasi **RoadGuard AI / NALAJ (Deteksi & Inspeksi Kerusakan Jalan)** menggunakan **FastAPI**, **SQLite**, dan pipeline AI (**YOLOv8 + MobileNetV2 & RF-GWO**).
-
-Lokasi proyek backend: nalaj_backend
+Backend REST API untuk aplikasi **NALAJ / RoadGuard AI (Deteksi & Inspeksi Kerusakan Jalan)** menggunakan **FastAPI**, **SQLite** (lokal tanpa biaya), dan pipeline AI hybrid (**YOLOv8 + MobileNetV2 + Random Forest GWO**).
 
 ---
 
-## Fitur Utama
+## Prasyarat
 
-1. **Database & Penyimpanan Lokal Gratis**: Menggunakan SQLite (
-alaj_server.db) dan folder lokal uploads/ untuk foto profil maupun foto hasil inspeksi.
-2. **Google OAuth 2.0**: Endpoint /api/v1/auth/login-google dan /api/v1/auth/logout untuk autentikasi akun Google petugas.
-3. **Manajemen Profil Petugas**: Endpoint /api/v1/profile dan /api/v1/profile/photo untuk melihat serta memperbarui Nama, NIP, Jabatan, Instansi Pelaksana, foto profil, dan statistik live inspeksi.
-4. **AI Computer Vision (YOLOv8 + MobileNetV2 + RF-GWO)**: Endpoint /api/v1/detection/analyze untuk mendeteksi lokasi bounding box kerusakan jalan dan mengklasifikasikan jenis kerusakan (pothole, crack, surface_erosion), tingkat keparahan (Tinggi, Sedang, Rendah), serta estimasi dimensi.
-5. **Riwayat, Statistik & Laporan PDF**: Endpoint /api/v1/inspections, /api/v1/inspections/summary/dashboard, dan /api/v1/inspections/{id}/pdf untuk riwayat inspeksi serta ekspor laporan PDF.
-6. **Dokumentasi API Interaktif**: Swagger UI tersedia otomatis di http://localhost:8000/docs.
+- **Python 3.10+** (disarankan 3.11–3.13)
+- **Git** *(opsional, untuk clone/push repository)*
+- **Flutter SDK** *(jika menjalankan aplikasi mobile/web frontend)*
 
 ---
 
-## Panduan Menjalankan Backend
+## 1. Setup Awal (Instalasi)
 
-### 1. Masuk ke Direktori Backend
+Buka terminal / PowerShell lalu masuk ke folder backend:
 
-`powershell
-cd nalaj_backend
-`
+```powershell
+cd C:\Users\User\(sesuaikan)\nalaj_backend
+```
 
-### 2. Aktifkan Virtual Environment
+### Buat & Aktifkan Virtual Environment
 
-`powershell
-# Jika belum ada virtual environment:
+```powershell
+# 1. Buat virtual environment (cukup sekali di awal)
 python -m venv .venv
 
-# Aktifkan:
+# 2. Aktifkan virtual environment
 .\.venv\Scripts\Activate.ps1
-`
+```
 
-### 3. Install Dependensi
+> **Catatan PowerShell:** Jika muncul error *Execution Policy* saat mengaktifkan `.venv`, jalankan perintah berikut lalu ulangi langkah aktivasi:
+> ```powershell
+> Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+> ```
 
-`powershell
+### Install Dependensi
+
+```powershell
 pip install -r requirements.txt
-`
+```
 
-### 4. Jalankan Server FastAPI
+> Proses ini juga akan memasang `ultralytics`, `torch`, `torchvision`, `scikit-learn`, `joblib`, dan `reportlab`. Saat pertama kali dijalankan, `MobileNetV2` akan mengunduh bobot pretrained ImageNet (~14 MB) secara otomatis.
 
-`powershell
+---
+
+## 2. Menjalankan Server Backend
+
+Pastikan `.venv` sudah aktif, lalu jalankan Uvicorn:
+
+```powershell
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-`
+```
 
-Setelah server menyala:
-- Swagger UI: **http://localhost:8000/docs**
-- Health Check: **http://localhost:8000/health**
+Atau tanpa mengaktifkan `.venv` secara manual:
+
+```powershell
+.\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### Verifikasi Server Berjalan
+
+Setelah server menyala, buka di browser:
+- **Health Check:** `http://localhost:8000/health`
+- **Dokumentasi Interaktif (Swagger UI):** `http://localhost:8000/docs`
+
+Database SQLite (`nalaj_server.db`) dan folder `uploads/` akan otomatis dibuat saat server pertama kali dijalankan.
 
 ---
 
-## Perintah Penggunaan Flutter (Aplikasi Frontend 
-alaj)
+## 3. Cara Kerja Pipeline AI
 
-Setelah server backend berjalan, jalankan aplikasi Flutter dari folder nalaj:
+Endpoint `POST /api/v1/detection/analyze` memproses foto jalan melalui 2 tahap:
 
-`powershell
-# 1. Masuk ke folder Flutter
-cd nalaj
+1. **Tahap 1 — YOLOv8 (`weights/best.pt`)**
+   Mendeteksi lokasi kerusakan (*bounding box* `x, y, w, h`) dan mengestimasi dimensi kerusakan.
+2. **Tahap 2 — MobileNetV2 + RF-GWO (`weights/rf_hybrid_gwo_model.joblib`)**
+   Mengekstrak 1280 fitur dari setiap area *bounding box* dan mengklasifikasikan jenis kerusakan berdasarkan `weights/class_names.json`:
+   - `crack` → Retakan Jalan
+   - `pothole` → Lubang Jalan
+   - `surface_erosion` → Erosi / Aus Permukaan Jalan
 
-# 2. Pasang dependensi Flutter
+Jika tidak ada kerusakan terdeteksi, API mengembalikan status **Kondisi Jalan Normal** (`is_normal: true`).
+
+---
+
+## 4. Menghubungkan dengan Aplikasi Flutter
+
+Sesuaikan **Base URL** di aplikasi Flutter berdasarkan perangkat yang digunakan:
+
+| Perangkat Pengujian | Base URL | Keterangan |
+| :--- | :--- | :--- |
+| **Emulator Android** | `http://10.0.2.2:8000` | `10.0.2.2` adalah IP khusus emulator untuk mengakses `localhost` komputer |
+| **HP Fisik (Wi-Fi)** | `http://<IP-Laptop>:8000` | Contoh: `http://192.168.1.10:8000` (cek dengan `ipconfig`, pastikan 1 jaringan Wi-Fi) |
+| **Flutter Web / Windows** | `http://localhost:8000` | Berjalan di perangkat yang sama dengan backend |
+
+### Menjalankan Aplikasi Flutter
+
+```powershell
+cd ..\nalaj
 flutter pub get
-
-# 3. Cek perangkat / emulator yang terhubung
-flutter devices
-
-# 4. Jalankan aplikasi di emulator / HP
 flutter run
+```
 
-# 5. Cek analisis kode & jalankan test
-flutter analyze
-flutter test
-
-# 6. Build APK rilis Android
-flutter build apk --release
-`
-
-Shortcut saat lutter run aktif:
-- **
-**: Hot Reload
-- **R**: Hot Restart
-- **q**: Berhenti
+Shortcut saat `flutter run` aktif:
+- `r` : Hot Reload
+- `R` : Hot Restart
+- `q` : Berhenti
 
 ---
 
-## Koneksi dari Aplikasi Flutter ke Backend
+## 5. Daftar Endpoint Utama
 
-- **Emulator Android**: http://10.0.2.2:8000
-- **Perangkat Fisik (HP)**: IP Wi-Fi komputer/laptop pada jaringan yang sama (contoh: http://192.168.1.10:8000)
-- **Flutter Web / Windows**: http://localhost:8000
+| Method | Endpoint | Fungsi |
+| :--- | :--- | :--- |
+| `GET` | `/health` | Cek status server |
+| `POST` | `/api/v1/auth/login-google` | Login dengan Google `id_token` (mendukung `mock_token` untuk testing) |
+| `GET` / `PUT` | `/api/v1/profile` | Ambil atau perbarui profil petugas |
+| `POST` | `/api/v1/detection/analyze` | Upload foto jalan & deteksi kerusakan dengan AI |
+| `GET` / `POST` | `/api/v1/inspections` | Ambil riwayat atau simpan hasil inspeksi |
+| `GET` | `/api/v1/inspections/summary/dashboard` | Statistik ringkasan inspeksi |
+| `GET` | `/api/v1/inspections/{id}/pdf` | Unduh laporan inspeksi dalam format PDF |
 
 ---
 
-## Struktur Direktori
+## 6. Struktur Direktori
 
-`	ext
+```text
 nalaj_backend/
 ├── app/
-│   ├── api/
-│   │   └── v1/
-│   │       ├── auth.py          # Google Login & Logout
-│   │       ├── detection.py     # Upload foto & deteksi AI
-│   │       ├── inspections.py   # CRUD Riwayat, Statistik & PDF
-│   │       ├── profile.py       # Profil petugas & foto avatar
-│   │       └── router.py        # Central Router
+│   ├── api/v1/
+│   │   ├── auth.py              # Login & autentikasi Google
+│   │   ├── detection.py         # Upload foto & endpoint deteksi AI
+│   │   ├── inspections.py       # Riwayat inspeksi, statistik & laporan PDF
+│   │   ├── profile.py           # Manajemen profil petugas
+│   │   └── router.py            # Central API router
 │   ├── core/
-│   │   ├── config.py            # Konfigurasi aplikasi
+│   │   ├── config.py            # Pengaturan aplikasi & path database
 │   │   └── database.py          # Koneksi SQLite & SQLAlchemy Base
-│   ├── models/
-│   │   ├── inspection.py        # Model tabel inspections
-│   │   └── officer.py           # Model tabel officers
-│   ├── schemas/
-│   │   ├── auth.py              # Skema login & token
-│   │   ├── inspection.py        # Skema inspeksi & bounding box
-│   │   └── officer.py           # Skema profil petugas
-│   └── services/
-│       ├── google_auth.py       # Verifikasi token Google
-│       ├── pdf_service.py       # Generator laporan PDF
-│       └── yolo_service.py      # Deteksi YOLOv8 + RF-GWO
-├── uploads/                     # Penyimpanan lokal foto profil & inspeksi
-├── weights/                     # Bobot model AI (best.pt, rf_hybrid_gwo_model.joblib, class_names.json)
+│   ├── models/                  # Model tabel SQLite (officer, inspection)
+│   ├── schemas/                 # Skema request/response Pydantic
+│   ├── services/
+│   │   ├── google_auth.py       # Verifikasi token Google OAuth
+│   │   ├── pdf_service.py       # Generator laporan PDF
+│   │   └── yolo_service.py      # Pipeline YOLOv8 + MobileNetV2 + RF-GWO
+│   └── main.py                  # Entrypoint FastAPI & static files
+├── weights/
+│   ├── best.pt                  # Model YOLOv8 (object detection)
+│   ├── rf_hybrid_gwo_model.joblib # Model Random Forest + GWO
+│   └── class_names.json         # Daftar kelas: crack, pothole, surface_erosion
+├── uploads/                     # Foto hasil upload (diabaikan Git)
 ├── .gitignore                   # Daftar file/folder yang diabaikan Git
-├── nalaj_server.db              # Database SQLite
-└── requirements.txt
-`
+├── nalaj_server.db              # Database SQLite (otomatis dibuat)
+└── requirements.txt             # Daftar dependensi Python
+```
