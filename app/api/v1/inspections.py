@@ -72,6 +72,7 @@ def _to_response(item: Inspection) -> InspectionResponse:
         image_path=item.image_path,
         is_normal=item.is_normal,
         bounding_boxes=item.bounding_boxes,
+        recommendation=item.recommendation,
         created_at=item.created_at,
     )
 
@@ -206,6 +207,7 @@ def create_inspection(data: InspectionCreate, db: Session = Depends(get_db)):
         image_path=data.image_path,
         is_normal=data.is_normal,
         bounding_boxes_json=json.dumps([b.model_dump() for b in data.bounding_boxes]),
+        recommendation_json=json.dumps(data.recommendation or {}),
         created_at=now,
     )
     db.add(inspection)

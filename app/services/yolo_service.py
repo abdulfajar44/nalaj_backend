@@ -2,16 +2,21 @@ import os
 import json
 import random
 import logging
+from collections import Counter
 from typing import Dict, Any, List, Optional, Tuple
+from app.services.recommendation_service import (
+    rekomendasi_penanganan,
+    tingkat_dari_deteksi,
+)
 from PIL import Image
 
 logger = logging.getLogger(__name__)
 
 
-class RFGWOClassifier:
+class SVMPSOClassifier:
     """
     Stage-2 road defect classifier using MobileNetV2 (1280-dim features)
-    and a Grey Wolf Optimized Random Forest model (.joblib).
+    and a Particle Swarm Optimized SVM pipeline (.joblib).
     """
 
     def __init__(self, model_path: str, classes_path: str):
@@ -21,13 +26,13 @@ class RFGWOClassifier:
         import joblib
 
         if not os.path.exists(model_path):
-            raise FileNotFoundError(f"RF-GWO model not found: {model_path}")
+            raise FileNotFoundError(f"SVM-PSO model not found: {model_path}")
         if not os.path.exists(classes_path):
             raise FileNotFoundError(f"Class names JSON not found: {classes_path}")
 
         self._torch = torch
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.rf_model = joblib.load(model_path)
+        self.classifier_model = joblib.load(model_path)
 
         with open(classes_path, "r", encoding="utf-8") as f:
             self.classes: List[str] = json.load(f)
@@ -45,7 +50,7 @@ class RFGWOClassifier:
         ])
 
     def predict_pil(self, img: Image.Image) -> Tuple[str, float]:
-        """Extract 1280-dim features from a PIL image and classify with RF-GWO."""
+        """Extract 1280-dim features from a PIL image and classify with SVM-PSO."""
         import numpy as np
 
         rgb_img = img.convert("RGB")
@@ -56,9 +61,9 @@ class RFGWOClassifier:
             feats = self._torch.nn.functional.adaptive_avg_pool2d(feats, (1, 1))
             feat_vec = feats.view(1, -1).cpu().numpy()
 
-        probs = self.rf_model.predict_proba(feat_vec)[0]
+        probs = self.classifier_model.predict_proba(feat_vec)[0]
         best_idx = int(np.argmax(probs))
-        class_id = int(self.rf_model.classes_[best_idx])
+        class_id = int(self.classifier_model.classes_[best_idx])
         raw_label = self.classes[class_id] if class_id < len(self.classes) else str(class_id)
         confidence = round(float(probs[best_idx]) * 100, 1)
         return raw_label, confidence
@@ -68,7 +73,7 @@ class YOLOService:
     """
     Hybrid AI / Computer Vision Service for Road Defect Detection:
     - Stage 1: YOLOv8 (weights/best.pt) for bounding-box localization.
-    - Stage 2: MobileNetV2 + RF-GWO (weights/rf_hybrid_gwo_model.joblib) for defect classification.
+    - Stage 2: MobileNetV2 + SVM-PSO (weights/svm_hybrid_pso_model.joblib) for defect classification.
     Includes intelligent fallback detector for development, testing, and offline modes.
     """
     CANDIDATE_PATHS = [
@@ -76,8 +81,8 @@ class YOLOService:
         "models/road_defect_yolov8.pt",
         "best.pt",
     ]
-    RF_MODEL_PATH = "weights/rf_hybrid_gwo_model.joblib"
-    RF_CLASSES_PATH = "weights/class_names.json"
+    CLASSIFIER_MODEL_PATH = "weights/svm_hybrid_pso_model.joblib"
+    CLASSIFIER_CLASSES_PATH = "weights/class_names.json"
 
     LABEL_MAPPING = {
         "pothole": "Lubang Jalan (Pothole)",
@@ -88,7 +93,7 @@ class YOLOService:
     def __init__(self, model_path: str = "weights/best.pt"):
         self.model_path = model_path
         self.model = None
-        self.rf_classifier: Optional[RFGWOClassifier] = None
+        self.hybrid_classifier: Optional[SVMPSOClassifier] = None
         self._load_model()
 
     def _load_model(self):
@@ -105,14 +110,14 @@ class YOLOService:
         else:
             logger.info("Custom YOLO weights not found. Using intelligent road defect simulation.")
 
-        if os.path.exists(self.RF_MODEL_PATH) and os.path.exists(self.RF_CLASSES_PATH):
+        if os.path.exists(self.CLASSIFIER_MODEL_PATH) and os.path.exists(self.CLASSIFIER_CLASSES_PATH):
             try:
-                self.rf_classifier = RFGWOClassifier(self.RF_MODEL_PATH, self.RF_CLASSES_PATH)
-                logger.info(f"RF-GWO classifier loaded successfully from {self.RF_MODEL_PATH} with classes: {self.rf_classifier.classes}")
+                self.hybrid_classifier = SVMPSOClassifier(self.CLASSIFIER_MODEL_PATH, self.CLASSIFIER_CLASSES_PATH)
+                logger.info(f"SVM-PSO classifier loaded successfully from {self.CLASSIFIER_MODEL_PATH} with classes: {self.hybrid_classifier.classes}")
             except Exception as e:
-                logger.warning(f"Failed to load RF-GWO classifier: {e}. Using YOLO labels only.")
+                logger.warning(f"Failed to load SVM-PSO classifier: {e}. Using YOLO labels only.")
         else:
-            logger.info("RF-GWO weights/classes not found. Using YOLOv8 labels only.")
+            logger.info("SVM-PSO weights/classes not found. Using YOLOv8 labels only.")
 
     @staticmethod
     def _determine_severity(label: str, confidence: float) -> str:
@@ -142,8 +147,12 @@ class YOLOService:
         if self.model is not None:
             try:
                 results = self.model(image_path)
-                pil_img = Image.open(image_path).convert("RGB") if self.rf_classifier is not None else None
+                pil_img = Image.open(image_path).convert("RGB") if self.hybrid_classifier is not None else None
                 boxes = []
+
+                jumlah = Counter()
+                luas_kelas = {}
+                luas_total = 0.0
 
                 for r in results:
                     for box in r.boxes:
@@ -152,9 +161,14 @@ class YOLOService:
                         conf = float(box.conf[0].item()) * 100
                         raw_label = r.names.get(cls_id, "crack")
 
-                        if self.rf_classifier is not None and pil_img is not None:
+                        if self.hybrid_classifier is not None and pil_img is not None:
                             crop_img = self._crop_normalized_box(pil_img, b[0], b[1], b[2], b[3])
-                            raw_label, conf = self.rf_classifier.predict_pil(crop_img)
+                            raw_label, conf = self.hybrid_classifier.predict_pil(crop_img)
+
+                        rasio_box = max(0.0, float(b[2])) * max(0.0, float(b[3]))
+                        jumlah[raw_label] += 1
+                        luas_kelas[raw_label] = luas_kelas.get(raw_label, 0.0) + rasio_box
+                        luas_total += rasio_box
 
                         label = self.LABEL_MAPPING.get(raw_label.lower(), raw_label.title())
                         dim_w = max(0.4, round(b[2] * 3.2, 1))
@@ -162,6 +176,7 @@ class YOLOService:
 
                         boxes.append({
                             "label": label,
+                            "raw_label": raw_label,
                             "confidence": round(conf, 1),
                             "dimensions": f"P: ~{dim_w}m | L: ~{dim_h}m",
                             "rect": {
@@ -172,9 +187,25 @@ class YOLOService:
                             }
                         })
 
+                deteksi_info = {
+                    "jumlah_per_kelas": dict(jumlah),
+                    "luas_per_kelas": {k: float(min(v, 1.0)) for k, v in luas_kelas.items()},
+                    "total_objek": int(sum(jumlah.values())),
+                    "rasio_luas": float(min(luas_total, 1.0)),
+                }
+
                 if boxes:
                     top_box = max(boxes, key=lambda x: x["confidence"])
-                    severity = self._determine_severity(top_box["label"], top_box["confidence"])
+                    tingkat_pakar = tingkat_dari_deteksi(deteksi_info)
+                    severity = tingkat_pakar.title()
+                    rek = rekomendasi_penanganan(
+                        tingkat_pakar,
+                        deteksi_info,
+                        confidence=top_box["confidence"],
+                        jenis_svm=top_box.get("raw_label"),
+                    )
+                    for bx in boxes:
+                        bx.pop("raw_label", None)
                     return {
                         "defect_type": top_box["label"],
                         "confidence": top_box["confidence"],
@@ -182,9 +213,11 @@ class YOLOService:
                         "defect_count": f"{len(boxes)} Titik Kerusakan Teridentifikasi",
                         "estimated_dimensions": top_box["dimensions"],
                         "bounding_boxes": boxes,
-                        "is_normal": False
+                        "is_normal": False,
+                        "recommendation": rek,
                     }
 
+                rek_normal = rekomendasi_penanganan("rendah", {"total_objek": 0})
                 return {
                     "defect_type": "Kondisi Jalan Normal (Tidak Ada Kerusakan)",
                     "confidence": 98.5,
@@ -192,22 +225,31 @@ class YOLOService:
                     "defect_count": "0 Kerusakan",
                     "estimated_dimensions": "-",
                     "bounding_boxes": [],
-                    "is_normal": True
+                    "is_normal": True,
+                    "recommendation": rek_normal,
                 }
             except Exception as e:
                 logger.error(f"Inference error: {e}. Switching to simulated detection.")
 
-        if self.rf_classifier is not None:
+        if self.hybrid_classifier is not None:
             try:
                 pil_img = Image.open(image_path).convert("RGB")
-                raw_label, conf = self.rf_classifier.predict_pil(pil_img)
+                raw_label, conf = self.hybrid_classifier.predict_pil(pil_img)
                 label = self.LABEL_MAPPING.get(raw_label.lower(), raw_label.title())
                 severity = self._determine_severity(label, conf)
+                deteksi_info = {
+                    "jumlah_per_kelas": {raw_label: 1},
+                    "luas_per_kelas": {raw_label: 0.2},
+                    "total_objek": 1,
+                    "rasio_luas": 0.2,
+                }
+                rek = rekomendasi_penanganan(severity, deteksi_info, confidence=conf, jenis_svm=raw_label)
                 return {
                     "defect_type": label,
                     "confidence": conf,
                     "severity": severity,
-                    "defect_count": "1 Kerusakan Teridentifikasi (RF-GWO)",
+                    "defect_count": "1 Kerusakan Teridentifikasi (SVM-PSO)",
+                    "recommendation": rek,
                     "estimated_dimensions": "Area Gambar Penuh",
                     "bounding_boxes": [
                         {
@@ -220,7 +262,7 @@ class YOLOService:
                     "is_normal": False
                 }
             except Exception as e:
-                logger.error(f"RF-GWO inference error: {e}. Switching to simulated detection.")
+                logger.error(f"SVM-PSO inference error: {e}. Switching to simulated detection.")
 
         # Intelligent fallback detection for development & offline inspection
         defect_catalog = [

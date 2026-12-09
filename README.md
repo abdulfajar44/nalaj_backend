@@ -1,6 +1,6 @@
 # NALAJ Backend — REST API & AI Deteksi Kerusakan Jalan
 
-Backend REST API untuk aplikasi **NALAJ / RoadGuard AI (Deteksi & Inspeksi Kerusakan Jalan)** menggunakan **FastAPI**, **SQLite** (lokal tanpa biaya), dan pipeline AI hybrid (**YOLOv8 + MobileNetV2 + Random Forest GWO**).
+Backend REST API untuk aplikasi **NALAJ / RoadGuard AI (Deteksi & Inspeksi Kerusakan Jalan)** menggunakan **FastAPI**, **SQLite** (lokal tanpa biaya), dan pipeline AI hybrid (**YOLOv8 + MobileNetV2 + SVM-PSO**).
 
 ---
 
@@ -75,7 +75,7 @@ Endpoint `POST /api/v1/detection/analyze` memproses foto jalan melalui 2 tahap:
 
 1. **Tahap 1 — YOLOv8 (`weights/best.pt`)**
    Mendeteksi lokasi kerusakan (*bounding box* `x, y, w, h`) dan mengestimasi dimensi kerusakan.
-2. **Tahap 2 — MobileNetV2 + RF-GWO (`weights/rf_hybrid_gwo_model.joblib`)**
+2. **Tahap 2 — MobileNetV2 + SVM-PSO (`weights/svm_hybrid_pso_model.joblib`)**
    Mengekstrak 1280 fitur dari setiap area *bounding box* dan mengklasifikasikan jenis kerusakan berdasarkan `weights/class_names.json`:
    - `crack` → Retakan Jalan
    - `pothole` → Lubang Jalan
@@ -143,11 +143,11 @@ nalaj_backend/
 │   ├── services/
 │   │   ├── google_auth.py       # Verifikasi token Google OAuth
 │   │   ├── pdf_service.py       # Generator laporan PDF
-│   │   └── yolo_service.py      # Pipeline YOLOv8 + MobileNetV2 + RF-GWO
+│   │   └── yolo_service.py      # Pipeline YOLOv8 + MobileNetV2 + SVM-PSO
 │   └── main.py                  # Entrypoint FastAPI & static files
 ├── weights/
 │   ├── best.pt                  # Model YOLOv8 (object detection)
-│   ├── rf_hybrid_gwo_model.joblib # Model Random Forest + GWO
+│   ├── svm_hybrid_pso_model.joblib # Model SVM + PSO
 │   └── class_names.json         # Daftar kelas: crack, pothole, surface_erosion
 ├── uploads/                     # Foto hasil upload (diabaikan Git)
 ├── .gitignore                   # Daftar file/folder yang diabaikan Git

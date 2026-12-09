@@ -19,6 +19,8 @@ with engine.begin() as conn:
     if "photo_url" not in cols:
         conn.execute(text("ALTER TABLE officers ADD COLUMN photo_url VARCHAR DEFAULT ''"))
     insp_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(inspections)")).fetchall()]
+    if "recommendation_json" not in insp_cols:
+        conn.execute(text("ALTER TABLE inspections ADD COLUMN recommendation_json TEXT DEFAULT '{}'"))
     if "officer_id" not in insp_cols:
         conn.execute(text("ALTER TABLE inspections ADD COLUMN officer_id VARCHAR"))
         first_officer = conn.execute(text("SELECT id FROM officers ORDER BY rowid ASC LIMIT 1")).fetchone()

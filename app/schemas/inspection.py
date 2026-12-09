@@ -24,6 +24,7 @@ class InspectionCreate(BaseModel):
     image_path: str
     is_normal: bool = False
     bounding_boxes: List[BoundingBoxItem] = []
+    recommendation: Optional[Dict[str, Any]] = None
 
     class Config:
         populate_by_name = True
@@ -48,6 +49,7 @@ class InspectionResponse(BaseModel):
     image_path: str
     is_normal: bool = False
     bounding_boxes: List[BoundingBoxItem] = []
+    recommendation: Optional[Dict[str, Any]] = None
     created_at: Optional[datetime] = None
 
     class Config:

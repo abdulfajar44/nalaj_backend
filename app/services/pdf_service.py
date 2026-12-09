@@ -344,19 +344,36 @@ class PDFReportService:
             except Exception:
                 pass
 
-        # 5. Field Officer Notes
-        elements.append(Paragraph("CATATAN PETUGAS LAPANGAN", section_title_style))
+        # 5. Expert System Recommendation (replaces Field Officer Notes)
+        elements.append(Paragraph("REKOMENDASI PENANGANAN SISTEM PAKAR", section_title_style))
         elements.append(Spacer(1, 4))
-        notes_text = (
-            inspection.notes.strip()
-            if inspection.notes and inspection.notes.strip()
-            else "Tidak ada catatan tambahan dari petugas."
-        )
-        notes_table = Table(
-            [[Paragraph(f'<i>"{notes_text}"</i>', body_style)]],
+        rec = getattr(inspection, "recommendation", None) or {}
+        if rec and rec.get("tindakan"):
+            tindakan = rec.get("tindakan", "-")
+            risiko = rec.get("risiko_jika_ditunda", "-")
+            luas_ef = rec.get("luas_efektif_persen", 0.0)
+            perlu_verif = rec.get("perlu_verifikasi_lapangan", False)
+            alasan_list = rec.get("alasan", []) or []
+
+            rec_lines = [
+                f"<b>Tindakan Disarankan:</b> {tindakan}",
+                f"<b>Luas Efektif Kerusakan:</b> {luas_ef}%",
+                f"<b>Risiko Jika Ditunda:</b> {risiko}",
+            ]
+            if perlu_verif:
+                rec_lines.append("<b>Status Verifikasi:</b> Perlu Verifikasi Lapangan (Keyakinan Model Rendah)")
+            if alasan_list:
+                alasan_bullets = "<br/>".join(f"• {a}" for a in alasan_list)
+                rec_lines.append(f"<b>Dasar Analisis:</b><br/>{alasan_bullets}")
+            rec_html = "<br/><br/>".join(rec_lines)
+        else:
+            rec_html = "Rekomendasi penanganan belum tersedia untuk data inspeksi ini."
+
+        rec_table = Table(
+            [[Paragraph(rec_html, body_style)]],
             colWidths=[520],
         )
-        notes_table.setStyle(
+        rec_table.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
@@ -368,7 +385,7 @@ class PDFReportService:
                 ]
             )
         )
-        elements.append(notes_table)
+        elements.append(rec_table)
         elements.append(Spacer(1, 20))
 
         # 6. Single-User Petugas Pelapor Signature Block (Left-aligned, no watermark, no role title)

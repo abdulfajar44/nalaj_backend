@@ -25,6 +25,7 @@ class Inspection(Base):
     image_path = Column(String, nullable=False)
     is_normal = Column(Boolean, default=False)
     bounding_boxes_json = Column(Text, default="[]")
+    recommendation_json = Column(Text, default="{}")
     created_at = Column(DateTime, default=datetime.utcnow)
 
     @property
@@ -37,3 +38,15 @@ class Inspection(Base):
     @bounding_boxes.setter
     def bounding_boxes(self, value):
         self.bounding_boxes_json = json.dumps(value)
+
+    @property
+    def recommendation(self):
+        try:
+            data = json.loads(self.recommendation_json or "{}")
+            return data if data else None
+        except Exception:
+            return None
+
+    @recommendation.setter
+    def recommendation(self, value):
+        self.recommendation_json = json.dumps(value or {})
