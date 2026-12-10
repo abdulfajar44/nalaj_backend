@@ -2,6 +2,7 @@ import logging
 from typing import Optional, Dict, Any
 from google.oauth2 import id_token
 from google.auth.transport import requests
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -45,4 +46,4 @@ class GoogleAuthService:
                 "email_verified": True
             }
 
-google_auth_service = GoogleAuthService()
+google_auth_service = GoogleAuthService(client_id=settings.GOOGLE_CLIENT_ID or None)

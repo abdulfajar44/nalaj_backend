@@ -344,9 +344,9 @@ class PDFReportService:
             except Exception:
                 pass
 
-        # 5. Expert System Recommendation (replaces Field Officer Notes)
-        elements.append(Paragraph("REKOMENDASI PENANGANAN SISTEM PAKAR", section_title_style))
-        elements.append(Spacer(1, 4))
+        # 5. Rekomendasi Penanganan (Structured 2-column table, no signature block)
+        elements.append(Paragraph("REKOMENDASI PENANGANAN", section_title_style))
+        elements.append(Spacer(1, 6))
         rec = getattr(inspection, "recommendation", None) or {}
         if rec and rec.get("tindakan"):
             tindakan = rec.get("tindakan", "-")
@@ -355,69 +355,71 @@ class PDFReportService:
             perlu_verif = rec.get("perlu_verifikasi_lapangan", False)
             alasan_list = rec.get("alasan", []) or []
 
-            rec_lines = [
-                f"<b>Tindakan Disarankan:</b> {tindakan}",
-                f"<b>Luas Efektif Kerusakan:</b> {luas_ef}%",
-                f"<b>Risiko Jika Ditunda:</b> {risiko}",
+            rec_rows = [
+                [
+                    Paragraph("<b>Tindakan Disarankan</b>", bold_style),
+                    Paragraph(f"<b>{tindakan}</b>", bold_style),
+                ],
+                [
+                    Paragraph("<b>Luas Efektif Kerusakan</b>", bold_style),
+                    Paragraph(f"{luas_ef}%", body_style),
+                ],
+                [
+                    Paragraph("<b>Risiko Jika Ditunda</b>", bold_style),
+                    Paragraph(risiko, body_style),
+                ],
             ]
             if perlu_verif:
-                rec_lines.append("<b>Status Verifikasi:</b> Perlu Verifikasi Lapangan (Keyakinan Model Rendah)")
+                rec_rows.append(
+                    [
+                        Paragraph("<b>Status Verifikasi</b>", bold_style),
+                        Paragraph("Perlu Verifikasi Lapangan (Keyakinan Model Rendah)", body_style),
+                    ]
+                )
             if alasan_list:
-                alasan_bullets = "<br/>".join(f"• {a}" for a in alasan_list)
-                rec_lines.append(f"<b>Dasar Analisis:</b><br/>{alasan_bullets}")
-            rec_html = "<br/><br/>".join(rec_lines)
+                alasan_html = "<br/>".join(f"• {a}" for a in alasan_list)
+                rec_rows.append(
+                    [
+                        Paragraph("<b>Dasar Analisis</b>", bold_style),
+                        Paragraph(alasan_html, body_style),
+                    ]
+                )
+
+            rec_table = Table(rec_rows, colWidths=[150, 370])
+            rec_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
+                        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#EFF6FF")),
+                        ("BACKGROUND", (1, 1), (1, -1), colors.white),
+                        ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                    ]
+                )
+            )
+            elements.append(rec_table)
         else:
-            rec_html = "Rekomendasi penanganan belum tersedia untuk data inspeksi ini."
-
-        rec_table = Table(
-            [[Paragraph(rec_html, body_style)]],
-            colWidths=[520],
-        )
-        rec_table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-                    ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 8),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                ]
+            empty_table = Table(
+                [[Paragraph("Rekomendasi penanganan belum tersedia untuk data inspeksi ini.", body_style)]],
+                colWidths=[520],
             )
-        )
-        elements.append(rec_table)
-        elements.append(Spacer(1, 20))
-
-        # 6. Single-User Petugas Pelapor Signature Block (Left-aligned, no watermark, no role title)
-        officer_name = officer.name if officer and officer.name else "Petugas Lapangan"
-        officer_nip = officer.nip if officer and officer.nip else ""
-
-        officer_details = [f"<u>{officer_name}</u>"]
-        if officer_nip:
-            officer_details.append(f"NIP. {officer_nip}")
-
-        sig_data = [
-            [
-                Paragraph("<b>Petugas Pelapor:</b>", body_style),
-            ],
-            [
-                Spacer(1, 34),
-            ],
-            [
-                Paragraph("<br/>".join(officer_details), bold_style),
-            ],
-        ]
-
-        t_sig = Table(sig_data, colWidths=[520])
-        t_sig.setStyle(
-            TableStyle(
-                [
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ]
+            empty_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+                        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
+                        ("TOPPADDING", (0, 0), (-1, -1), 8),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                    ]
+                )
             )
-        )
-        elements.append(t_sig)
+            elements.append(empty_table)
 
         doc.build(elements)
         buffer.seek(0)
