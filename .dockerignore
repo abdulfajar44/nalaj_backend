@@ -1,0 +1,10 @@
+﻿.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.git/
+nalaj.db
+nalaj_server.db
+uploads/*
+!uploads/.gitkeep

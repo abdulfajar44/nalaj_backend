@@ -1,6 +1,8 @@
 import uuid
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Depends, Header, HTTPException
+from app.core.auth_utils import extract_officer_id_from_token
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.officer import Officer
@@ -28,9 +30,6 @@ def login_with_google(request: GoogleAuthRequest, db: Session = Depends(get_db))
 
     if not email:
         raise HTTPException(status_code=400, detail="Email Google tidak ditemukan")
-
-    # Deactivate all other officers
-    db.query(Officer).update({"is_active": False})
 
     # Check if officer exists in SQLite
     officer = db.query(Officer).filter(Officer.email == email).first()
@@ -70,9 +69,14 @@ def login_with_google(request: GoogleAuthRequest, db: Session = Depends(get_db))
     )
 
 @router.post("/logout")
-def logout(db: Session = Depends(get_db)):
-    """Deactivate active officer session upon logout."""
-    db.query(Officer).update({"is_active": False})
-    db.commit()
+def logout(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Deactivate only the requesting officer session upon logout."""
+    officer_id = extract_officer_id_from_token(authorization)
+    if officer_id:
+        db.query(Officer).filter(Officer.id == officer_id).update({"is_active": False})
+        db.commit()
     return {"message": "Berhasil keluar dari akun"}
 

@@ -2,7 +2,8 @@ import uuid
 import json
 from datetime import datetime
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from app.core.auth_utils import extract_officer_id_from_token
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from app.core.database import get_db
@@ -18,14 +19,8 @@ from app.schemas.inspection import (
 router = APIRouter()
 
 
-def _get_active_officer_id(db: Session) -> Optional[str]:
-    officer = (
-        db.query(Officer)
-        .filter(Officer.is_active == True)
-        .order_by(Officer.updated_at.desc())
-        .first()
-    )
-    return officer.id if officer else None
+def _get_active_officer_id(db: Session, authorization: Optional[str] = None) -> Optional[str]:
+    return extract_officer_id_from_token(authorization)
 
 
 def _format_relative_time(
@@ -79,6 +74,7 @@ def _to_response(item: Inspection) -> InspectionResponse:
 
 @router.get("", response_model=List[InspectionResponse])
 def get_inspections(
+    authorization: Optional[str] = Header(default=None),
     severity: Optional[str] = Query(
         None,
         description="Filter by severity or condition: Semua, Tinggi, Sedang, Rendah, Ada Kerusakan, Normal",
@@ -86,7 +82,7 @@ def get_inspections(
     db: Session = Depends(get_db),
 ):
     """Fetch inspections belonging to the currently active officer."""
-    officer_id = _get_active_officer_id(db)
+    officer_id = _get_active_officer_id(db, authorization)
     if not officer_id:
         return []
 
@@ -104,9 +100,12 @@ def get_inspections(
 
 
 @router.get("/summary/dashboard", response_model=DashboardStatsResponse)
-def get_dashboard_summary(db: Session = Depends(get_db)):
+def get_dashboard_summary(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     """Fetch dashboard KPIs dynamically calculated for the active officer."""
-    officer_id = _get_active_officer_id(db)
+    officer_id = _get_active_officer_id(db, authorization)
     if not officer_id:
         return DashboardStatsResponse(
             completed_month=0,
@@ -139,7 +138,7 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
 @router.get("/{inspection_id}", response_model=InspectionResponse)
 def get_inspection_detail(inspection_id: str, db: Session = Depends(get_db)):
     """Retrieve detailed information of a specific road inspection."""
-    officer_id = _get_active_officer_id(db)
+    officer_id = _get_active_officer_id(db, authorization)
     query = db.query(Inspection).filter(Inspection.id == inspection_id)
     if officer_id:
         query = query.filter(Inspection.officer_id == officer_id)
@@ -150,7 +149,11 @@ def get_inspection_detail(inspection_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{inspection_id}/pdf")
-def download_inspection_pdf(inspection_id: str, db: Session = Depends(get_db)):
+def download_inspection_pdf(
+    inspection_id: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     """Generate and download official PDF inspection report."""
     item = db.query(Inspection).filter(Inspection.id == inspection_id).first()
     if not item:
@@ -177,9 +180,13 @@ def download_inspection_pdf(inspection_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=InspectionResponse)
-def create_inspection(data: InspectionCreate, db: Session = Depends(get_db)):
+def create_inspection(
+    data: InspectionCreate,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     """Save new road inspection record tied to the active officer."""
-    officer_id = _get_active_officer_id(db)
+    officer_id = _get_active_officer_id(db, authorization)
     now = datetime.now()
     new_id = (
         data.id
@@ -218,9 +225,13 @@ def create_inspection(data: InspectionCreate, db: Session = Depends(get_db)):
 
 
 @router.delete("/{inspection_id}")
-def delete_inspection(inspection_id: str, db: Session = Depends(get_db)):
+def delete_inspection(
+    inspection_id: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     """Delete an inspection record belonging to the active officer."""
-    officer_id = _get_active_officer_id(db)
+    officer_id = _get_active_officer_id(db, authorization)
     query = db.query(Inspection).filter(Inspection.id == inspection_id)
     if officer_id:
         query = query.filter(Inspection.officer_id == officer_id)
